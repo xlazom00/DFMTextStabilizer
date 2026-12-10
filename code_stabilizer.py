@@ -55,6 +55,17 @@ UTF8_BOM = codecs.BOM_UTF8
 DEFAULT_CODEPAGE = "cp1250"
 
 
+def _win_undefined_handler(err):
+    """Decode undefined single bytes as U+00xx (Windows behaviour)."""
+    if isinstance(err, UnicodeDecodeError):
+        chunk = err.object[err.start:err.end]
+        return "".join(chr(b) for b in chunk), err.end
+    raise err
+
+
+codecs.register_error("winundefined", _win_undefined_handler)
+
+
 def preceded_by_text_macro(line, start):
     """True if the literal opening at line[start] is the argument of the
     TEXT()/_TEXT()/__TEXT() widening macro, e.g. TEXT("ahoj").
@@ -235,7 +246,10 @@ def convert_file(file_name, codepage, widen=False, force=False):
     try:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
-        text = body.decode(codepage)
+        # Bytes that are undefined in the codepage (e.g. 0x81, 0x83, 0x88,
+        # 0x90, 0x98 in cp1250) are mapped to U+00xx, the same way Windows
+        # MultiByteToWideChar (and therefore the compiler) maps them.
+        text = body.decode(codepage, errors="winundefined")
 
     if widen:
         text = add_wide_prefixes(text)
